@@ -42,10 +42,12 @@ const SAMPLES = [
   },
 ];
 
+const MATCH_LABELS = { product_reason: "Product + reason", narrative: "Narrative" };
+
 const pct = (x) => `${Math.round(x * 100)}%`;
 
-export default function ClassifyPanel({ busy, result, error, onClassify, onSelectCase, patternColor }) {
-  const [form, setForm] = useState({ narrative: "", state: "", dateReceived: "", save: false });
+export default function ClassifyPanel({ busy, result, error, onClassify, patternColor }) {
+  const [form, setForm] = useState({ narrative: "", state: "", dateReceived: "", save: false, matchBy: "product_reason" });
   const set = (key) => (e) =>
     setForm({ ...form, [key]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
 
@@ -56,6 +58,7 @@ export default function ClassifyPanel({ busy, result, error, onClassify, onSelec
       state: form.state || null,
       dateReceived: form.dateReceived || null,
       save: form.save,
+      matchBy: form.matchBy,
     });
   };
 
@@ -90,6 +93,14 @@ export default function ClassifyPanel({ busy, result, error, onClassify, onSelec
           </label>
         </div>
         <div className="form-row">
+          <label>
+            Use pattern from{" "}
+            <select value={form.matchBy} onChange={set("matchBy")}>
+              {Object.entries(MATCH_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="form-row">
           <label className="toggle">
             <input type="checkbox" checked={form.save} onChange={set("save")} />
             Save to Neo4j as a Received complaint
@@ -100,13 +111,13 @@ export default function ClassifyPanel({ busy, result, error, onClassify, onSelec
         </div>
       </form>
       {error && <div className="error-box">{error}</div>}
-      {result && <ClassifyResult result={result} onSelectCase={onSelectCase} color={patternColor} />}
+      {result && <ClassifyResult result={result} color={patternColor} />}
     </div>
   );
 }
 
-function ClassifyResult({ result, onSelectCase, color }) {
-  const { extraction: x, pattern, rootCauseRanking, guidance: g, similarCases, playbook, saved } = result;
+function ClassifyResult({ result, color }) {
+  const { extraction: x, pattern, playbook, guidance: g, saved } = result;
   return (
     <div className="result">
       <h3>1 · What the LLM extracted</h3>
@@ -116,7 +127,6 @@ function ClassifyResult({ result, onSelectCase, color }) {
         {x.state && <span className="chip"><span className="muted">State</span> {x.state}</span>}
         <span className="chip"><span className="muted">Date</span> {x.contextDate}</span>
         {x.amount != null && <span className="chip"><span className="muted">Amount</span> ${x.amount}</span>}
-        <span className="chip"><span className="muted">Clues</span> {x.clueStrength}</span>
       </div>
       {x.keyFacts.length > 0 && (
         <ul className="facts">
@@ -138,85 +148,60 @@ function ClassifyResult({ result, onSelectCase, color }) {
           </div>
         )}
       </div>
+      <ul className="facts">
+        {Object.entries(MATCH_LABELS).map(([key, label]) => {
+          const match = pattern.matches[key];
+          return (
+            <li key={key}>
+              <b>{label}</b>{key === pattern.matchedBy && " (used)"}:{" "}
+              {match ? (
+                <>
+                  {match.name} · <span className={`conf ${match.confidence}`}>{match.confidence}</span> ·{" "}
+                  {pct(match.share)}
+                </>
+              ) : "no past complaints to compare"}
+            </li>
+          );
+        })}
+      </ul>
+      {pattern.disagreesWith && (
+        <div className="warn-box">
+          The two methods disagree. The other one chose <b>{pattern.disagreesWith}</b>. Check which fits
+          before following this playbook.
+        </div>
+      )}
 
-      <h3>3 · Likely root cause</h3>
-      <table className="ranking">
-        <thead>
-          <tr>
-            <th>Root cause</th>
-            <th title="Combined score">Score</th>
-            <th title="Weighted vote of the most similar past cases">Similar</th>
-            <th title="Past cases with this reason in this pattern">History</th>
-            <th title="Same state, within 90 days">Nearby</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rootCauseRanking.map((r) => (
-            <tr key={r.rootCause}>
-              <td>
-                {r.rootCause}
-                <span className="bar block"><span style={{ width: pct(r.score), background: color }} /></span>
-              </td>
-              <td className="num">{pct(r.score)}</td>
-              <td className="num">{pct(r.similarCases)}</td>
-              <td className="num">{r.historyCases}</td>
-              <td className="num">{r.sameStateSameTime}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <h3>4 · Guidance</h3>
+      <h3>3 · Suggested next steps</h3>
       <div className="guidance">
         <div>
-          <b>{g.likelyRootCause}</b>{" "}
-          <span className={`conf ${g.confidence}`}>{g.confidence} confidence</span>
+          <span className="muted small">Likely root cause</span> <b>{g.likelyRootCause}</b>{" "}
+          <span className={`conf ${g.confidence}`}>{g.confidence}</span>
         </div>
-        <p>{g.summary}</p>
+        {g.clues.length > 0 && g.likelyRootCause !== "Undetermined" && (
+          <div className="small">Clues in the complaint: {g.clues.map((c) => `“${c}”`).join(", ")}</div>
+        )}
         <p className="small muted">{g.reasoning}</p>
-        <div className="g-row"><span className="pb-label">Procedure</span>{g.procedure}</div>
-        <div className="g-row">
-          <span className="pb-label">Collect, in this order</span>
-          <ol>
-            {g.evidenceToCollect.map((s) => (
-              <li key={s.evidenceType}><b>{s.evidenceType}</b>: {s.why}</li>
-            ))}
-          </ol>
-        </div>
+        {g.evidenceToCollect.length > 0 && (
+          <div className="g-row">
+            <span className="pb-label">Collect, in this order</span>
+            <ol>
+              {g.evidenceToCollect.map((s) => (
+                <li key={s.evidenceType}><b>{s.evidenceType}</b>: {s.why}</li>
+              ))}
+            </ol>
+          </div>
+        )}
         {g.questionsForCustomer.length > 0 && (
           <div className="g-row">
             <span className="pb-label">Ask the customer</span>
             <ul>{g.questionsForCustomer.map((q) => <li key={q}>{q}</li>)}</ul>
           </div>
         )}
-        <div className="g-row"><span className="pb-label">Expected resolution</span>{g.expectedResolution}</div>
+        <div className="small muted">Suggested by the LLM from the playbook. The investigator decides.</div>
       </div>
 
-      <h3>5 · Most similar past cases</h3>
-      {similarCases.map((c) => (
-        <div
-          key={c.complaintId}
-          className={`case ${g.citedCases.includes(c.complaintId) ? "cited" : ""}`}
-          onClick={() => onSelectCase(c.id)}
-          title="Show on the graph"
-        >
-          <div className="case-head">
-            <b>{c.complaintId}</b>
-            <span className="muted small">{c.product} · {c.state} · {c.dateReceived}</span>
-            <span className="num">{c.score.toFixed(3)}</span>
-          </div>
-          <div className="small">“{c.narrative}”</div>
-          <div className="small muted">
-            Root cause: {c.rootCauses.join(", ")} · {c.resolution?.type}
-            {c.resolution?.monetaryRelief > 0 && ` ($${Math.round(c.resolution.monetaryRelief)})`}
-          </div>
-        </div>
-      ))}
-
-      <details>
-        <summary>Pattern playbook</summary>
-        <Playbook playbook={playbook} color={color} highlightCause={g.likelyRootCause} />
-      </details>
+      <h3>4 · Pattern playbook</h3>
+      <Playbook playbook={playbook} color={color} />
 
       {saved && <div className="saved">Saved as <b>{saved.complaintId}</b> (status Received)</div>}
     </div>

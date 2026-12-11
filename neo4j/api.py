@@ -5,12 +5,12 @@ Run:  .\.venv\Scripts\python.exe -m uvicorn api:app --reload --port 8000
 GET  /api/graph                 every complaint-data node and relationship
 GET  /api/communities           the saved patterns (Louvain communities) and their playbooks
 POST /api/patterns/rebuild      re-run Louvain on closed complaints and save new patterns
-POST /api/complaints/classify   match a new complaint to a pattern and draft guidance
+POST /api/complaints/classify   match a new complaint to a pattern, return its playbook and suggested next steps
 """
 
 from collections import Counter
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -131,6 +131,8 @@ class NewComplaint(BaseModel):
     channel: str = "Web"
     customerId: Optional[str] = None
     save: bool = Field(False, description="Store it in Neo4j as a Received complaint")
+    matchBy: Literal["product_reason", "narrative"] = Field(
+        "product_reason", description="Which of the two pattern matches to load the playbook from")
 
 
 @app.post("/api/complaints/classify")
@@ -139,6 +141,7 @@ def classify_complaint(body: NewComplaint):
         return classifier.classify(
             driver, body.narrative, state=body.state, date_received=body.dateReceived,
             channel=body.channel, customer_id=body.customerId, save=body.save,
+            match_by=body.matchBy,
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

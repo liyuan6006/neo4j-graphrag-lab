@@ -27,6 +27,7 @@ export default function GraphCanvas({
   const fgRef = useRef();
   const boxRef = useRef();
   const [size, setSize] = useState({ width: 800, height: 600 });
+  const defaultLinkStrength = useRef(null);
   const pendingFit = useRef(true);
   const latestFilter = useRef(null);
   latestFilter.current = fitFilter;
@@ -46,7 +47,9 @@ export default function GraphCanvas({
     const fg = fgRef.current;
     if (!fg) return;
     fg.d3Force("charge").strength(-35).distanceMax(400);
-    fg.d3Force("link").distance(28);
+    const linkForce = fg.d3Force("link").distance(28);
+    defaultLinkStrength.current ??= linkForce.strength();
+    linkForce.strength((l, ...rest) => (l.noPull ? 0 : defaultLinkStrength.current(l, ...rest)));
     if (communityIds && communityIds.length) {
       const radius = 160 + communityIds.length * 45;
       const centers = new Map(
@@ -164,6 +167,7 @@ export default function GraphCanvas({
         }
         linkLineDash={(l) => (l.similar ? [2, 2] : l.derived ? [3, 2] : null)}
         linkWidth={(l) => (l.similar ? 1.5 : 0.6)}
+        linkLabel={(l) => (l.similar ? `Similarity ${l.score.toFixed(3)}` : null)}
         linkDirectionalArrowLength={3}
         linkDirectionalArrowRelPos={1}
         linkCanvasObjectMode={() => "after"}

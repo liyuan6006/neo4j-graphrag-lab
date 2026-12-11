@@ -11,7 +11,7 @@ function Bar({ share, color = "#94a3b8" }) {
   );
 }
 
-export default function Playbook({ playbook, color, highlightCause }) {
+export default function Playbook({ playbook, color }) {
   const maxQuarter = Math.max(...playbook.trendByQuarter.map((q) => q.cases), 1);
   return (
     <div className="playbook">
@@ -27,7 +27,7 @@ export default function Playbook({ playbook, color, highlightCause }) {
       <div className="pb-row">
         <span className="pb-label">Root causes</span>
         {playbook.rootCauses.map((rc) => (
-          <div key={rc.name} className={`pb-line ${rc.name === highlightCause ? "hl" : ""}`}>
+          <div key={rc.name} className="pb-line">
             <Bar share={rc.share} color={color} />
             <span className="grow">{rc.name}</span>
             <span className="num">{rc.cases}</span>
@@ -38,7 +38,7 @@ export default function Playbook({ playbook, color, highlightCause }) {
       <div className="pb-row">
         <span className="pb-label">Evidence that proved each root cause</span>
         {playbook.evidenceByRootCause.map((group) => (
-          <div key={group.rootCause} className={`pb-evidence ${group.rootCause === highlightCause ? "hl" : ""}`}>
+          <div key={group.rootCause} className="pb-evidence">
             <div className="small muted">{group.rootCause}</div>
             <div className="chips">
               {group.evidence.map((e) => (

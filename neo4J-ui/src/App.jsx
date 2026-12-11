@@ -130,11 +130,6 @@ export default function App() {
     }
   };
 
-  const nodeById = useMemo(
-    () => new Map((graph?.nodes || []).map((n) => [n.id, n])),
-    [graph]
-  );
-
   const degree = useMemo(() => {
     const d = new Map();
     for (const l of graph?.links || []) {
@@ -187,17 +182,26 @@ export default function App() {
         .map((l) => ({ source: endId(l.source), target: endId(l.target), type: l.type }));
     }
 
-    // The classified complaint: linked to its product/reason and its most similar past cases.
+    // The classified complaint, linked to what decided its pattern: the most similar past
+    // narratives, or its product and reason.
     if (mode === "communities" && classification && newNode.current) {
       const present = new Set(nodes.map((n) => n.id));
       nodes = [...nodes, newNode.current];
-      for (const [label, id] of Object.entries(classification.hubIds)) {
-        if (present.has(id)) {
-          links.push({ source: NEW_ID, target: id, type: label === "Product" ? "ABOUT" : "HAS_REASON" });
+      if (classification.pattern.matchedBy === "narrative") {
+        for (const c of classification.similarCases) {
+          if (!present.has(c.id)) continue;
+          links.push({
+            source: NEW_ID, target: c.id, type: "SIMILAR_TO", similar: true, score: c.score,
+            // Voted for another pattern: draw the line, but do not let it pull the node away.
+            noPull: c.patternId !== classification.pattern.patternId,
+          });
         }
-      }
-      for (const c of classification.similarCases) {
-        if (present.has(c.id)) links.push({ source: NEW_ID, target: c.id, type: "SIMILAR_TO", similar: true });
+      } else {
+        for (const [label, id] of Object.entries(classification.hubIds)) {
+          if (present.has(id)) {
+            links.push({ source: NEW_ID, target: id, type: label === "Product" ? "ABOUT" : "HAS_REASON" });
+          }
+        }
       }
     }
     return { nodes, links };
@@ -216,8 +220,17 @@ export default function App() {
     if (mode !== "communities") return labelColor(n.label);
     return n.community === undefined ? FADED : patternColor(n.community);
   };
+  // Similar cases stay in full color even when they belong to another pattern.
+  const similarIds = useMemo(
+    () =>
+      new Set(
+        classification?.pattern.matchedBy === "narrative" ? classification.similarCases.map((c) => c.id) : []
+      ),
+    [classification]
+  );
   const isFaded = (n) =>
     !n.isNew &&
+    !similarIds.has(n.id) &&
     mode === "communities" &&
     (n.community === undefined || (focus !== null && n.community !== focus));
   const radiusOf = (n) => (n.isNew ? 11 : 3 + Math.min(11, Math.sqrt(degree.get(n.id) || 1) * 0.9));
@@ -226,13 +239,6 @@ export default function App() {
     const next = focus === id ? null : id;
     setFocus(next);
     setFit({ key: Date.now(), filter: next === null ? null : (n) => n.community === next });
-  };
-
-  const selectCase = (id) => {
-    const node = nodeById.get(id);
-    if (!node) return;
-    setSelected(node);
-    setFit({ key: Date.now(), filter: (n) => n.id === id || n.isNew });
   };
 
   const toggleLabel = (label) => {
@@ -319,7 +325,6 @@ export default function App() {
               result={classification}
               error={classifyError}
               onClassify={classifyComplaint}
-              onSelectCase={selectCase}
               patternColor={classification ? patternColor(classification.pattern.patternId) : "#94a3b8"}
             />
           )}
